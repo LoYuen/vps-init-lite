@@ -46,7 +46,7 @@ while [ $# -gt 0 ]; do
     --ssh-port) SSH_PORT="${2:-}"; shift ;;
     --journal-max) JOURNAL_MAX="${2:-}"; shift ;;
     -h|--help)
-      sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'
+      awk 'NR==1{next} /^set -u/{exit} {sub(/^# ?/,""); print}' "$0"
       exit 0 ;;
     *) echo "不认识的参数：$1（--help 看用法）" >&2; exit 2 ;;
   esac
@@ -123,8 +123,10 @@ setup_timezone() {
   info "当前时间：$(date '+%Y-%m-%d %H:%M:%S %Z')"
   if command -v timedatectl >/dev/null 2>&1; then
     timedatectl show -p Timezone -p NTP -p NTPSynchronized 2>/dev/null | sed 's/^/    /' || true
-    info "NTPSynchronized=no 时不用慌，刚开启同步需要几分钟；"
-    info "若长时间不同步，多半是商家网络挡了 UDP 123 出站。"
+    if [ "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" != "yes" ]; then
+      info "尚未同步不用慌，刚开启同步需要几分钟；"
+      info "若长时间不同步，多半是商家网络挡了 UDP 123 出站。"
+    fi
   fi
 }
 
