@@ -12,10 +12,10 @@
 ## 一行命令
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/<用户名>/<仓库>/main/vps-init-lite.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/LoYuen/vps-init-lite/main/vps-init-lite.sh)
 ```
 
-把 `<用户名>/<仓库>` 换成自己的。更稳妥的做法是把 `main` 换成某个 commit 的完整哈希，
+更稳妥的做法是把链接里的 `main` 换成某个 commit 的完整哈希，
 这样以后仓库更新不会悄悄改变你实际运行的代码。
 
 ## 运行前必读

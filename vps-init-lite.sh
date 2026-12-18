@@ -21,7 +21,7 @@
 #   bash vps-init-lite.sh --journal-max 200M
 #
 # 放到 GitHub 后一行命令（公开仓库，脚本里不要放任何密钥）：
-#   bash <(curl -fsSL https://raw.githubusercontent.com/<用户名>/<仓库>/main/vps-init-lite.sh)
+#   bash <(curl -fsSL https://raw.githubusercontent.com/LoYuen/vps-init-lite/main/vps-init-lite.sh)
 # 运行前：先在商家面板的安全组 / ACL 里放行 TCP 51222，
 #         否则新端口从外面连不上。脚本管不了商家那一层。
 # 运行中：不要关闭当前 SSH 窗口，直到新端口实测登录成功。
