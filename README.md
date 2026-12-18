@@ -34,7 +34,10 @@ bash vps-init-lite.sh --keep-old-port  # SSH 新旧端口并存，不关旧端�
 bash vps-init-lite.sh --ssh-port 51222 # 指定 SSH 端口（默认 51222）
 bash vps-init-lite.sh --no-swap        # 不建 Swap
 bash vps-init-lite.sh --journal-max 200M
+bash vps-init-lite.sh --clean-backups  # 只清理旧备份目录，保留最新一份
 ```
 
 重复运行无害：已配好的项会跳过。改动前的文件备份在
-`/root/vps-init-lite-backup-<时间>/`。
+`/root/vps-init-lite-backup-<时间>/`，脚本结束时会询问是否删除本次备份
+（默认保留）；旧备份可用 `--clean-backups` 清理，默认保留最新一份，
+输入 `DELETE` 才真删。

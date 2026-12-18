@@ -19,6 +19,7 @@
 #   bash vps-init-lite.sh --ssh-port 51222 # 指定 SSH 端口（默认 51222）
 #   bash vps-init-lite.sh --no-swap        # 不建 Swap
 #   bash vps-init-lite.sh --journal-max 200M
+#   bash vps-init-lite.sh --clean-backups  # 只清理旧备份目录（保留最新一份）
 #
 # 放到 GitHub 后一行命令（公开仓库，脚本里不要放任何密钥）：
 #   bash <(curl -fsSL https://raw.githubusercontent.com/LoYuen/vps-init-lite/main/vps-init-lite.sh)
@@ -36,6 +37,7 @@ SKIP_SSH=0
 KEEP_OLD_PORT=0
 NO_SWAP=0
 CLOUD_PORT_OPEN=0
+CLEAN_BACKUPS=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -43,6 +45,7 @@ while [ $# -gt 0 ]; do
     --keep-old-port) KEEP_OLD_PORT=1 ;;
     --no-swap) NO_SWAP=1 ;;
     --cloud-port-open) CLOUD_PORT_OPEN=1 ;;
+    --clean-backups) CLEAN_BACKUPS=1 ;;
     --ssh-port) SSH_PORT="${2:-}"; shift ;;
     --journal-max) JOURNAL_MAX="${2:-}"; shift ;;
     -h|--help)
@@ -65,6 +68,61 @@ log()  { printf '\n==> %s\n' "$*"; }
 info() { printf '    %s\n' "$*"; }
 warn() { printf '    [警告] %s\n' "$*" >&2; }
 
+is_tty() { { true </dev/tty; } 2>/dev/null; }
+
+clean_backups() {
+  # 只清理本脚本自己的备份目录，默认保留最新一份；输入 DELETE 才真删
+  log "清理 vps-init-lite 备份目录"
+  local dirs=() d base
+  shopt -s nullglob
+  for d in /root/vps-init-lite-backup-*; do
+    base=$(basename "$d")
+    # 严格匹配时间戳命名，软链接和不合规的一律不碰
+    if [ -d "$d" ] && [ ! -L "$d" ] && printf '%s' "$base" | grep -qE '^vps-init-lite-backup-[0-9]{8}-[0-9]{6}$'; then
+      dirs+=("$d")
+    fi
+  done
+  shopt -u nullglob
+  if [ "${#dirs[@]}" -eq 0 ]; then
+    info "没有找到备份目录，无需清理"
+    return 0
+  fi
+  # 目录名带时间戳，字典序即时间序；最后一个是最新的，保留
+  local sorted newest
+  sorted=$(printf '%s\n' "${dirs[@]}" | sort)
+  newest=$(printf '%s\n' "$sorted" | tail -n1)
+  info "找到 ${#dirs[@]} 个备份目录："
+  while IFS= read -r d; do
+    if [ "$d" = "$newest" ]; then
+      info "  保留（最新）$d  $(du -sh "$d" 2>/dev/null | awk '{print $1}')"
+    else
+      info "  待删除      $d  $(du -sh "$d" 2>/dev/null | awk '{print $1}')"
+    fi
+  done <<< "$sorted"
+  if [ "${#dirs[@]}" -eq 1 ]; then
+    info "只有一个备份目录且为最新，保留不删"
+    return 0
+  fi
+  if ! is_tty; then
+    warn "非交互运行，只列出不删除。请在终端里运行并确认。"
+    return 0
+  fi
+  printf '    输入 DELETE 删除上面标为待删除的目录，其他任意输入取消：'
+  local confirm; read -r confirm </dev/tty || confirm=""
+  if [ "$confirm" != "DELETE" ]; then
+    info "已取消，没有删除任何目录"
+    return 0
+  fi
+  while IFS= read -r d; do
+    [ "$d" = "$newest" ] && continue
+    # 删之前再验一遍路径，防止任何意外
+    if [ -d "$d" ] && [ ! -L "$d" ] && printf '%s' "$(basename "$d")" | grep -qE '^vps-init-lite-backup-[0-9]{8}-[0-9]{6}$'; then
+      rm -rf "$d" && info "已删除 $d"
+    fi
+  done <<< "$sorted"
+  info "清理完成，保留最新备份：$newest"
+}
+
 if [ "$(id -u)" -ne 0 ]; then
   echo "必须以 root 运行：先执行 sudo -i，再运行本脚本。" >&2
   exit 1
@@ -77,6 +135,11 @@ if [ -r /etc/os-release ]; then
     debian|ubuntu) ;;
     *) warn "系统是 ${PRETTY_NAME:-未知}，本脚本按 Debian/Ubuntu 写，继续但请留意报错。" ;;
   esac
+fi
+
+if [ "$CLEAN_BACKUPS" -eq 1 ]; then
+  clean_backups
+  exit 0
 fi
 
 BACKUP_DIR="/root/vps-init-lite-backup-$(date +%Y%m%d-%H%M%S)"
@@ -92,8 +155,7 @@ backup_file() {
   cp -a "$src" "$BACKUP_DIR$src" 2>/dev/null || warn "备份失败：$src"
 }
 
-# 读 /dev/tty 而不是 stdin：curl | bash 时 stdin 是管道，读它会把脚本本身吃掉
-is_tty() { [ -r /dev/tty ]; }
+# 交互输入读 /dev/tty 而不是 stdin：curl | bash 时 stdin 是管道，读它会把脚本本身吃掉
 
 # ---------------------------------------------------------------- 时区与同步
 setup_timezone() {
@@ -480,4 +542,15 @@ journalctl --disk-usage 2>/dev/null | sed 's/^/    /' || true
 if [ -x "${SSHD_BIN:-/usr/sbin/sshd}" ]; then
   info "sshd 监听端口：$(ssh_current_ports 2>/dev/null | tr '\n' ' ')"
 fi
-info "备份目录：$BACKUP_DIR（确认一切正常后可自行删除）"
+info "备份目录：$BACKUP_DIR"
+if is_tty; then
+  printf '    删除本次备份目录吗？确认一切正常再删，默认保留 [y/N]：'
+  read -r del_ans </dev/tty || del_ans=""
+  case "$del_ans" in
+    y|Y|yes|YES)
+      if [ -d "$BACKUP_DIR" ] && [ ! -L "$BACKUP_DIR" ]; then
+        rm -rf "$BACKUP_DIR" && info "本次备份目录已删除"
+      fi ;;
+    *) info "已保留备份。以后清理旧备份可运行本脚本加 --clean-backups（保留最新一份）" ;;
+  esac
+fi
